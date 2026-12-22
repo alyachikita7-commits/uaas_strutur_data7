@@ -1,0 +1,123 @@
+from datetime import date
+
+from entitas.distribusi import Distribusi
+from struktur_data.array_dinamis import ArrayDinamis
+from struktur_data.linked_list import LinkedList
+from struktur_data.stack import Stack
+from menu.tabel import cetak_tabel, tabel_distribusi
+
+STATUS_VALID = ["Diproses", "Selesai", "Dibatalkan"]
+
+
+class AksiDistribusi:
+    def __init__(self, jenis, distribusi, status_lama=None, status_baru=None):
+        self.jenis = jenis
+        self.distribusi = distribusi
+        self.status_lama = status_lama
+        self.status_baru = status_baru
+
+    def __str__(self):
+        if self.jenis == "catat":
+            return f"Catat distribusi {self.distribusi.id_distribusi}"
+        return (f"Ubah status {self.distribusi.id_distribusi}: "
+                f"{self.status_lama} -> {self.status_baru}")
+
+
+class FiturDistribusi:
+    def __init__(self, fitur_penerima, fitur_bantuan):
+        self.fitur_penerima = fitur_penerima
+        self.fitur_bantuan = fitur_bantuan
+        self.riwayat = LinkedList()
+        self.tumpukan_aksi = Stack()
+        self.nomor_berikutnya = 1
+
+    def muat(self, daftar_distribusi):
+        for distribusi in daftar_distribusi:
+            self.riwayat.tambah_belakang(distribusi)
+        self.nomor_berikutnya = len(self.riwayat) + 1
+
+    def _buat_id(self):
+        while True:
+            id_baru = f"D{self.nomor_berikutnya:05d}"
+            self.nomor_berikutnya += 1
+            if self.riwayat.cari("id_distribusi", id_baru) is None:
+                return id_baru
+
+    def catat(self, id_penerima, id_bantuan, tanggal=None):
+        if self.fitur_penerima.cari(id_penerima) is None:
+            return False, f"Penerima {id_penerima} tidak ditemukan"
+        if self.fitur_bantuan.cari(id_bantuan) is None:
+            return False, f"Bantuan {id_bantuan} tidak ditemukan"
+        if tanggal is None:
+            tanggal = str(date.today())
+        distribusi = Distribusi(self._buat_id(), id_penerima, id_bantuan, tanggal, "Diproses")
+        self.riwayat.tambah_belakang(distribusi)
+        self.tumpukan_aksi.push(AksiDistribusi("catat", distribusi))
+        return True, f"Distribusi {distribusi.id_distribusi} berhasil dicatat"
+
+    def ubah_status(self, id_distribusi, status_baru):
+        if status_baru not in STATUS_VALID:
+            return False, "Status harus Diproses, Selesai, atau Dibatalkan"
+        distribusi = self.riwayat.cari("id_distribusi", id_distribusi)
+        if distribusi is None:
+            return False, f"Distribusi {id_distribusi} tidak ditemukan"
+        if distribusi.status == status_baru:
+            return False, f"Distribusi {id_distribusi} sudah berstatus {status_baru}"
+        self.tumpukan_aksi.push(AksiDistribusi("ubah_status", distribusi,
+                                               distribusi.status, status_baru))
+        distribusi.status = status_baru
+        return True, f"Status {id_distribusi} menjadi {status_baru}"
+
+    def batalkan(self, id_distribusi):
+        return self.ubah_status(id_distribusi, "Dibatalkan")
+
+    def selesaikan(self, id_distribusi):
+        return self.ubah_status(id_distribusi, "Selesai")
+
+    def koreksi_terakhir(self):
+        aksi = self.tumpukan_aksi.pop()
+        if aksi is None:
+            return False, "Tidak ada aksi yang bisa dikoreksi"
+        if aksi.jenis == "catat":
+            self.riwayat.hapus("id_distribusi", aksi.distribusi.id_distribusi)
+            return True, f"Dikoreksi: pencatatan {aksi.distribusi.id_distribusi} dibatalkan"
+        aksi.distribusi.status = aksi.status_lama
+        return True, (f"Dikoreksi: status {aksi.distribusi.id_distribusi} "
+                      f"kembali ke {aksi.status_lama}")
+
+    def cari(self, id_distribusi):
+        return self.riwayat.cari("id_distribusi", id_distribusi)
+
+    def riwayat_penerima(self, id_penerima):
+        hasil = ArrayDinamis()
+        for distribusi in self.riwayat:
+            if distribusi.id_penerima == id_penerima:
+                hasil.tambah(distribusi)
+        return hasil
+
+    def punya_riwayat_penerima(self, id_penerima):
+        return self.riwayat.cari("id_penerima", id_penerima) is not None
+
+    def punya_riwayat_bantuan(self, id_bantuan):
+        return self.riwayat.cari("id_bantuan", id_bantuan) is not None
+
+    def tampilkan_riwayat(self, batas=None):
+        terpilih = []
+        for distribusi in self.riwayat:
+            if batas is not None and len(terpilih) == batas:
+                break
+            terpilih.append(distribusi)
+        tabel_distribusi(terpilih)
+        if len(self.riwayat) > len(terpilih):
+            print(f"... dan {len(self.riwayat) - len(terpilih)} data lainnya")
+
+    def tampilkan_aksi(self):
+        baris = []
+        simpul = self.tumpukan_aksi.atas
+        while simpul is not None:
+            baris.append([len(baris) + 1, simpul.data])
+            simpul = simpul.berikutnya
+        cetak_tabel(["No", "Aksi"], baris)
+
+    def __len__(self):
+        return len(self.riwayat)
